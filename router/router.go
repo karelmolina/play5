@@ -8,9 +8,14 @@ func SetupRoutes(app *fiber.App) {
 	api.Post("/register", RegisterHandler)
 	api.Post("/login", LoginHandler)
 
-	admin := api.Group("/users", AuthMiddleware, AdminMiddleware)
-	admin.Get("/", ListUsersHandler)
-	admin.Patch("/:id/approve", ApproveUserHandler)
+	api.Get("/me", AuthMiddleware, GetMeHandler)
+	api.Patch("/me", AuthMiddleware, UpdateMeHandler)
+
+	api.Get("/users", AuthMiddleware, AdminMiddleware, ListUsersHandler)
+	api.Patch("/users/:id/approve", AuthMiddleware, AdminMiddleware, ApproveUserHandler)
+	api.Patch("/users/:id/role", AuthMiddleware, AdminMiddleware, UpdateUserRoleHandler)
+
+	api.Get("/positions", ListPositionsHandler)
 
 	// Event routes
 	api.Post("/events", AuthMiddleware, AdminMiddleware, CreateEventHandler)

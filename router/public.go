@@ -87,3 +87,37 @@ func LoginHandler(c fiber.Ctx) error {
 		"user":  user,
 	})
 }
+
+func ListPositionsHandler(c fiber.Ctx) error {
+	lang := c.Get("Accept-Language")
+	if lang != "es" {
+		lang = "en"
+	}
+
+	labels := map[string]map[string]string{
+		"en": {
+			"goalkeeper": "Goalkeeper",
+			"defender":   "Defender",
+			"midfielder": "Midfielder",
+			"forward":    "Forward",
+			"any":        "Any",
+		},
+		"es": {
+			"goalkeeper": "Portero",
+			"defender":   "Defensa",
+			"midfielder": "Mediocampista",
+			"forward":    "Delantero",
+			"any":        "Cualquiera",
+		},
+	}
+
+	positions := []fiber.Map{
+		{"value": model.Goalkeeper, "label": labels[lang]["goalkeeper"]},
+		{"value": model.Defender, "label": labels[lang]["defender"]},
+		{"value": model.Midfielder, "label": labels[lang]["midfielder"]},
+		{"value": model.Forward, "label": labels[lang]["forward"]},
+		{"value": model.Any, "label": labels[lang]["any"]},
+	}
+
+	return c.JSON(positions)
+}

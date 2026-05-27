@@ -18,7 +18,7 @@ type User struct {
 	Nickname          string     `gorm:"size:50" json:"nickname"`
 	Phone             string     `gorm:"size:20" json:"phone"`
 	PhotoURL          *string    `json:"photoUrl,omitempty"`
-	Positions         []Position `gorm:"type:position[]" json:"positions"`
+	Positions         []Position `gorm:"type:text[]" json:"positions"`
 	PreferredLanguage string     `gorm:"default:'es'" json:"preferredLanguage"`
 	CreatedAt         time.Time  `json:"createdAt"`
 	UpdatedAt         time.Time  `json:"updatedAt"`

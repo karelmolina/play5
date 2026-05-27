@@ -1,3 +1,4 @@
 .env
 .atl/
 requests/tmp/
+tmp/

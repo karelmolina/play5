@@ -60,8 +60,15 @@ func CreateEventHandler(c fiber.Ctx) error {
 }
 
 func ListEventsHandler(c fiber.Ctx) error {
+	pagination := utils.GetPaginationParams(c)
+
+	var total int64
+	if err := database.DB.Model(&model.Event{}).Count(&total).Error; err != nil {
+		return utils.SendError(c, "INTERNAL_ERROR", fiber.StatusInternalServerError)
+	}
+
 	var events []model.Event
-	if err := database.DB.Order("date ASC").Find(&events).Error; err != nil {
+	if err := database.DB.Order("date ASC").Limit(int(pagination.PerPage)).Offset(int(pagination.Offset)).Find(&events).Error; err != nil {
 		return utils.SendError(c, "INTERNAL_ERROR", fiber.StatusInternalServerError)
 	}
 
@@ -76,7 +83,7 @@ func ListEventsHandler(c fiber.Ctx) error {
 		})
 	}
 
-	return c.JSON(result)
+	return c.JSON(utils.BuildPaginatedResponse(result, pagination.Page, pagination.PerPage, total))
 }
 
 func GetEventHandler(c fiber.Ctx) error {
