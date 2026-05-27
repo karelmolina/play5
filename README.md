@@ -42,8 +42,8 @@ Players register with a username and password, fill out their profile, and wait 
 
 | Layer | Technology |
 |-------|------------|
-| Language | Go 1.22+ |
-| Framework | [Fiber](https://github.com/gofiber/fiber) v2 |
+| Language | Go 1.26.1 |
+| Framework | [Fiber](https://github.com/gofiber/fiber) v3 |
 | ORM | [GORM](https://gorm.io/) |
 | Database | PostgreSQL 15+ |
 | Auth | JWT (golang-jwt/jwt/v5) |
@@ -75,11 +75,8 @@ cp .env.example .env
 # Install dependencies
 go mod download
 
-# Run database migrations
-go run cmd/migrate/main.go
-
-# Start the server
-go run cmd/api/main.go
+# Start the dev server (requires air)
+air
 ```
 
 ### Docker (Quick Start)
@@ -97,46 +94,45 @@ This spins up PostgreSQL and the API together.
 ```
 .
 cmd/
-├── api/                    # Main Fiber application entrypoint
-│   └── main.go
-internal/
-├── config/                 # Environment configuration
-│   └── config.go
-├── database/               # GORM setup and connection
-│   └── database.go
-├── handlers/               # HTTP route handlers
-│   ├── auth_handler.go
-│   ├── user_handler.go
-│   └── admin_handler.go
-├── middleware/             # Fiber middleware
-│   ├── auth.go
-│   ├── admin.go
-│   ├── approval.go
-│   └── i18n.go
-├── models/                 # GORM models and enums
-│   └── user.go
-├── repository/             # Data access layer
-│   └── user_repository.go
-├── services/               # Business logic
-│   ├── auth_service.go
-│   ├── user_service.go
-│   └── storage_service.go
-├── utils/                  # Helpers (password, jwt, validators)
-│   ├── password.go
-│   ├── jwt.go
-│   └── validator.go
-└── locales/                # Translation files
-    ├── active.en.toml
-    └── active.es.toml
+└── api/                    # Main Fiber application entrypoint
+    └── main.go
 
-uploads/                    # Local photo storage (gitignored)
+config/
+└── config.go               # Environment configuration
+
+database/
+└── connect.go              # GORM setup, connection, AutoMigrate
+
+internal/
+└── utils/                  # Helpers (password, jwt, validators)
+    ├── jwt.go
+    └── password.go
+
+model/                      # GORM models and enums
+├── event.go
+├── event_response.go
+├── positions.go
+├── role.go
+└── user.go
+
+router/                     # HTTP handlers and middleware
+├── admin.go
+├── event.go
+├── event_response.go
+├── middleware.go
+├── public.go
+└── router.go
+
+requests/                   # kulala.nvim HTTP client files
+├── api.http
+├── http-client.env.json
+└── scripts/
 
 .env.example
-Dockerfile
-docker-compose.yml
 go.mod
 go.sum
 README.md
+AGENTS.md
 ```
 
 ---
@@ -153,26 +149,36 @@ http://localhost:3000/api/v1
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
+| `GET` | `/health` | Database connectivity status |
+| `GET` | `/positions` | List soccer positions (translated) |
 | `POST` | `/register` | Create a new player account |
 | `POST` | `/login` | Authenticate and receive JWT |
 
-### Authenticated Routes (Any User)
+### Authenticated Routes (Any Approved User)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/me` | Get current user profile |
-| `PATCH` | `/me` | Update own profile (allowed even if pending) |
-| `POST` | `/me/photo` | Upload profile photo |
+| `PATCH` | `/me` | Update own profile |
+| `GET` | `/events` | List all events with RSVP counts (paginated, `?page=&per_page=`) |
+| `GET` | `/events/:id` | Get a single event with RSVP counts |
+| `POST` | `/events/:id/responses` | Respond to an event (going/pending/rejected) |
+| `PATCH` | `/events/:id/responses/me` | Update own response to an event |
+| `GET` | `/events/:id/responses/me` | Get own response to an event |
 
 ### Admin Routes
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/users` | List all users (supports `?isApproved=false`) |
-| `GET` | `/users/:id` | Get specific user details |
-| `PATCH` | `/users/:id/approve` | Approve or reject a registration |
+| `GET` | `/users` | List all users (paginated, `?page=&per_page=&isApproved=`) |
 | `PATCH` | `/users/:id/role` | Assign admin role |
-| `GET` | `/positions` | List soccer positions (translated) |
+| `PATCH` | `/users/:id/approve` | Approve or reject a registration |
+| `POST` | `/events` | Create a new event |
+| `PATCH` | `/events/:id` | Update an event |
+| `DELETE` | `/events/:id` | Delete an event |
+| `GET` | `/events/:id/responses` | List all RSVP responses for an event |
+
+> **Note:** `POST /me/photo` is planned but not yet implemented.
 
 ---
 
@@ -274,22 +280,21 @@ The API supports **English** and **Spanish** via the `Accept-Language` header or
 3. **User Preference**: Logged-in users can override via `preferredLanguage` field
 4. **Response**: Error messages and dynamic content are translated accordingly
 
-### Example: Positions Endpoint
+### Example: Error Response
 
 **Request:**
 ```bash
-curl http://localhost:3000/api/v1/positions?lang=es
+curl -H "Accept-Language: es" http://localhost:3000/api/v1/login
 ```
 
 **Response:**
 ```json
-[
-  { "value": "goalkeeper", "label": "Portero" },
-  { "value": "defender", "label": "Defensa" },
-  { "value": "midfielder", "label": "Mediocampista" },
-  { "value": "forward", "label": "Delantero" },
-  { "value": "any", "label": "Cualquiera" }
-]
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Datos inválidos"
+  }
+}
 ```
 
 ### Error Response Format
@@ -387,11 +392,12 @@ This API is designed to pair with a [Refine.dev](https://refine.dev) frontend.
 
 | Refine Concept | API Mapping |
 |----------------|-------------|
-| `authProvider` | `POST /login`, `GET /me` |
-| `dataProvider` | Standard REST endpoints for `users` resource |
+| `authProvider` | `POST /login` |
+| `dataProvider` | Standard REST endpoints for `users` and `events` resources |
 | `i18nProvider` | Switch `preferredLanguage` on login, use `?lang=` param |
-| Custom pages | "Complete Profile" page using `PATCH /me` (pre-approval) |
 | Custom buttons | "Approve Player" calling `PATCH /users/:id/approve` |
+
+> **Note:** Profile endpoints (`GET /me`, `PATCH /me`, `POST /me/photo`) are not yet implemented.
 
 ### Refine Auth Provider Snippet
 
@@ -419,6 +425,28 @@ const authProvider: AuthProvider = {
   // ...
 };
 ```
+
+---
+
+## API Testing with kulala.nvim
+
+HTTP request files for [kulala.nvim](https://neovim.getkulala.net/) are provided in `requests/`:
+
+```bash
+requests/
+├── api.http                  # All API requests
+├── http-client.env.json      # Environment variables (local, dev)
+└── scripts/
+    ├── pre-load-state.lua    # Loads persisted tokens and IDs
+    ├── post-login.lua        # Saves user token after login
+    ├── post-login-admin.lua  # Saves admin token after login
+    └── post-create-event.lua # Saves event ID after creation
+```
+
+1. Open `requests/api.http` in Neovim.
+2. Run **Login** or **Login Admin** to persist tokens.
+3. Run **Create Event** to persist an event ID.
+4. Run any authenticated request — variables are loaded automatically via the `KULALA_SHARED` block.
 
 ---
 
